@@ -131,6 +131,8 @@ const CATS={
 };
 const KINDS={liquid:'Conto e liquidità',invest:'Investimenti',home:'Immobili',pension:'Previdenza',other:'Altri beni'};
 const TABS=[['home','Oggi'],['tx','Movimenti'],['budget','Budget'],['wealth','Patrimonio'],['advice','Consigli'],['data','Dati']];
+const STYLES={low:{n:'Prudente',k:.8},mid:{n:'Normale',k:1},high:{n:'Alto',k:1.35}};
+const SIM={income:420000,casa:95000,liquid:980000,invest:3000000,home:24000000,debt:11800000,rate:2.9,style:'mid'};
 const TYPES={out:'Spesa',in:'Entrata',save:'Risparmio'};
 const empty=()=>({v:1,demo:false,settings:{name:'',income:0,months:6},budgets:{},tx:[],assets:[],debts:[],goals:[]});
 
@@ -191,6 +193,7 @@ function clean(o){
   n.demo=!!o.demo;const s=o.settings||{};
   n.settings={name:str(s.name),income:pos(s.income),months:Math.min(24,Math.max(1,int(s.months)||6))};
   for(const c in CATS)if(o.budgets&&c in o.budgets)n.budgets[c]=pos(o.budgets[c]);
+  if(n.demo){const q=o.sim||{};n.sim={style:Object.hasOwn(STYLES,q.style)?q.style:'mid',rate:Math.min(100,Math.max(0,Number(q.rate)||0))};for(const k of['income','casa','liquid','invest','home','debt'])n.sim[k]=Number.isFinite(q[k])?pos(q[k]):SIM[k]}
   n.tx=arr(o.tx).filter(t=>parseDate(t.date)&&Object.hasOwn(TYPES,t.type)&&pos(t.amount)).map(t=>({id:uid(),date:parseDate(t.date),type:t.type,amount:pos(t.amount),cat:Object.hasOwn(CATS,t.cat)?t.cat:'altro',desc:str(t.desc),who:str(t.who)}));
   n.assets=arr(o.assets).map(a=>({id:uid(),name:str(a.name),kind:Object.hasOwn(KINDS,a.kind)?a.kind:'other',value:pos(a.value)}));
   n.debts=arr(o.debts).map(d=>({id:uid(),name:str(d.name),value:pos(d.value),rate:Math.min(100,Math.max(0,Number(d.rate)||0)),pay:pos(d.pay)}));
@@ -199,7 +202,7 @@ function clean(o){
 }
 let S,loadErr=false;
 try{const r=localStorage.getItem(KEY);S=r?clean(JSON.parse(r)):empty()}catch(e){S=empty();loadErr=true}
-let tab='home',month=today().slice(0,7),edit={},verdict=null,draft=null,limit=60;
+let tab='home',month=today().slice(0,7),edit={},verdict=null,draft=null,limit=60,simOpen=false;
 function save(){
   if(loadErr)return toast('Non riesco a leggere i dati salvati: carica un backup o cancella tutto da Dati.'),false;
   try{localStorage.setItem(KEY,JSON.stringify(S));return true}catch(e){toast('Salvataggio non riuscito: scarica subito un backup dalla sezione Dati.');return false}
@@ -244,10 +247,10 @@ function daily(){
   const quota=Math.floor((rem+tod)/left);
   return{quota,today:quota-tod,spentToday:tod,rem,left};
 }
-/** Stima di fine mese per categoria (solo spese non fisse e dopo almeno una settimana). */
+/** Stima di fine mese per categoria (solo spese non fisse e dopo almeno una settimana e tre spese). */
 function forecast(m,c){
   const s=spentCat(m,c),day=+today().slice(8);
-  if(m!==today().slice(0,7)||CATS[c].fixed||day<7)return s;
+  if(m!==today().slice(0,7)||CATS[c].fixed||day<7||inMonth(m,'out').filter(t=>t.cat===c).length<3)return s;
   return Math.round(s/day*dim(m));
 }
 /** Ripartizione consigliata di una somma da mettere da parte. */
@@ -334,6 +337,10 @@ function advice(){
 const opts=(o,sel)=>Object.entries(o).map(([k,v])=>`<option value="${k}"${k===sel?' selected':''}>${esc(v.n||v)}</option>`).join('');
 const tag=(l,h)=>`<span class="tag ${l}">${esc(h)}</span>`;
 const adviceList=a=>`<ul class="list advice">${a.map(x=>`<li class="${x.l}"><h3 class="tag">${esc(x.h)}</h3><p class="muted">${esc(x.t)}</p>${x.go!==tab?`<button class="lnk" data-act="tab" data-t="${x.go}">Vai a ${TABS.find(t=>t[0]===x.go)[1]}</button>`:''}</li>`).join('')}</ul>`;
+function simForm(){
+  const q=S.sim||SIM,f=(n,l)=>`<label>${l}<input name="${n}" inputmode="decimal" ${n==='income'?'required ':''}value="${n==='rate'?String(q[n]).replace('.',','):inp(q[n])}"></label>`;
+  return`<section class="card"><h2>Simula le cifre</h2><p class="muted">Cambia i valori come vuoi: genero sei mesi di movimenti inventati, con budget e consigli.</p><form data-form="sim" style="margin-top:12px"><div class="fields">${f('income','Entrate al mese (€)')}${f('casa','Affitto o mutuo al mese (€)')}<label>Tenore di spesa<select name="style">${opts(STYLES,q.style)}</select></label>${f('liquid','Soldi sul conto (€)')}${f('invest','Investimenti (€)')}${f('home','Valore immobili (€)')}${f('debt','Debiti residui (€)')}${f('rate','Tasso dei debiti (%)')}</div><div class="row-btns"><button class="btn p">Avvia simulazione</button><button type="button" class="btn" data-act="simclose">Annulla</button></div></form></section>`;
+}
 function txForm(){
   const t=edit.kind==='tx'?S.tx.find(x=>x.id===edit.id):draft;
   return`<form data-form="tx"><div class="fields">
@@ -371,7 +378,7 @@ home(){
   const cur=month===today().slice(0,7),i=total(month,'in'),o=total(month,'out'),b=budgetTotal(),d=daily(),w=wealth(),has=S.tx.length||S.assets.length||b;
   let hero;
   if(!b)hero=`<section class="card hero"><h2>Quanto puoi spendere, ogni giorno</h2><p>Scrivi le entrate nette mensili della famiglia. Preparo un budget per ogni voce e da lì il parere su ogni spesa.</p>
-   <form data-form="start" style="margin-top:14px"><div class="fields"><label style="color:inherit">Entrate nette al mese (€)<input name="income" inputmode="decimal" required placeholder="Es. 3.000" value="${inp(S.settings.income)}"></label><button class="btn">Crea il budget</button>${has?'':'<button type="button" class="btn" data-act="demo">Prova con dati di esempio</button>'}</div></form></section>`;
+   <form data-form="start" style="margin-top:14px"><div class="fields"><label style="color:inherit">Entrate nette al mese (€)<input name="income" inputmode="decimal" required placeholder="Es. 3.000" value="${inp(S.settings.income)}"></label><button class="btn">Crea il budget</button>${has?'':'<button type="button" class="btn" data-act="simopen">Simula le cifre</button>'}</div></form></section>`;
   else hero=`<section class="card hero">${cur?`<h2>${d.today>=0?'Oggi puoi ancora spendere':'Oggi hai superato il limite di'}</h2><div class="big num">${eur0(Math.abs(d.today))}</div><p>${d.rem>=0?`Restano ${eur0(d.rem)} per le spese variabili, da qui a fine mese.`:`Le spese variabili sono oltre il budget del mese di ${eur0(-d.rem)}.`}</p>`:`<h2>Differenza di ${mname(month)}</h2><div class="big num">${eur0(i-o)}</div>`}
    <dl><div><dt>Entrate del mese</dt><dd>${eur0(i)}</dd></div><div><dt>Spese del mese</dt><dd>${eur0(o)} su ${eur0(b)}</dd></div>${S.assets.length||S.debts.length?`<div><dt>Patrimonio netto</dt><dd>${eur0(w.net)}</dd></div>`:''}</dl></section>`;
   const adv=advice().slice(0,3),v=verdict;
@@ -424,6 +431,7 @@ advice(){
 data(){
   return`<div class="grid2"><section class="card"><h2>Porta qui le tue cifre</h2><p class="muted">Dal sito della banca scarica l’elenco movimenti in formato CSV. Riconosco data, descrizione e importo (oppure le colonne dare e avere) e assegno la categoria. Se importi di nuovo lo stesso file, i doppioni vengono saltati.</p><div class="row-btns"><button class="btn p" data-act="csv">Importa CSV della banca</button></div></section>
   <section class="card"><h2>Backup</h2><p class="muted">I dati stanno solo in questo browser, non su un server e non cifrati: chi usa questo dispositivo può vederli. Per non perderli, o per spostarli sul telefono, scarica il backup e tienilo al sicuro.</p><div class="row-btns"><button class="btn p" data-act="backup">Scarica backup</button><button class="btn" data-act="restore">Ripristina backup</button></div></section></div>
+  <section class="card"><h2>Simulazione</h2><p class="muted">Prova entrate, spese e patrimonio inventati prima di usare i tuoi.</p><button class="btn" data-act="simopen">Simula le cifre</button></section>
   <section class="card"><h2>Nome della famiglia</h2><form data-form="name"><div class="fields"><label>Nome mostrato in alto<input name="name" maxlength="60" value="${esc(S.settings.name)}"></label><button class="btn">Salva</button></div></form></section>
   <section class="card"><h2>Cancella tutto</h2><p class="muted">Elimina movimenti, budget e patrimonio da questo browser.</p><button class="btn d" data-act="wipe">Cancella tutti i dati</button></section>`;
 }};
@@ -431,7 +439,7 @@ function render(focus){
   $('#title').textContent=S.settings.name?`Family Office ${S.settings.name}`:'Family Office';
   $('#mlabel').textContent=mname(month);$('#mnext').disabled=month>=today().slice(0,7);
   $('#nav').innerHTML=TABS.map(([k,n])=>`<button data-act="tab" data-t="${k}"${k===tab?' aria-current="page"':''}>${n}</button>`).join('');
-  $('#main').innerHTML=(S.demo?`<div class="banner"><span>Stai guardando <b>dati di esempio</b>, non i tuoi.</span><button class="btn" data-act="undemo">Inizia con i miei dati</button></div>`:'')+(loadErr?`<div class="banner"><b>Non riesco a leggere i dati salvati. Ripristina un backup o cancella tutto dalla sezione Dati.</b></div>`:'')+V[tab]();
+  $('#main').innerHTML=(S.demo?`<div class="banner"><span>Queste cifre sono <b>simulate</b>.</span><div class="row-btns"><button class="btn" data-act="simopen">Cambia simulazione</button><button class="btn" data-act="undemo">Usa cifre reali</button></div></div>`:'')+(loadErr?`<div class="banner"><b>Non riesco a leggere i dati salvati. Ripristina un backup o cancella tutto dalla sezione Dati.</b></div>`:'')+(simOpen?simForm():'')+V[tab]();
   if(focus){const e=$(focus);if(e){e.scrollIntoView({block:'center'});e.focus({preventScroll:true})}}
 }
 
@@ -473,7 +481,7 @@ function readCSV(text){
 function importCSV(text){
   const p=readCSV(text);
   if(!p)return toast('Non trovo le colonne data e importo. Controlla che il file sia un CSV con le intestazioni.');
-  if(S.demo&&!confirm('Stai usando dati di esempio. Li cancello e importo i tuoi?'))return;
+  if(S.demo&&!confirm('Stai usando cifre simulate. Le cancello e importo i tuoi?'))return;
   if(S.demo)S=empty();
   if(p.out.every(r=>r.v>0)&&confirm(`Tutti i ${p.out.length} importi sono positivi. Sono spese?\n\nOK = spese, Annulla = entrate`))p.out.forEach(r=>r.v=-r.v);
   const key=(d,t,a,s)=>[d,t,a,s.toLowerCase()].join('|'),seen={};
@@ -489,36 +497,31 @@ function importCSV(text){
 }
 
 /* ---------- Azioni ---------- */
-function demo(){
-  const s=empty(),cur=today().slice(0,7),d0=+today().slice(8);s.demo=true;s.settings={name:'',income:420000,months:6};
-  const add=(m,d,type,a,cat,desc,who='')=>{if(d<=dim(m)&&(m!==cur||d<=d0))s.tx.push({id:uid(),date:`${m}-${pad(d)}`,type,amount:a*100,cat,desc,who})};
-  for(let i=5;i>=0;i--){const m=addM(cur,-i);
-    for(let d=1;d<=31;d++){
-      if(d===1){add(m,d,'in',4200,'altro','Stipendi');add(m,d,'out',950,'casa','Mutuo')}
-      if(d===3)add(m,d,'save',300,'altro','Fondo emergenza');
-      if(d===5)add(m,d,'out',165+i*9,'utenze','Bolletta luce e gas');
-      if(d%7===2)add(m,d,'out',96+(d*i)%23,'cibo','Esselunga','Anna');
-      if(d%9===4)add(m,d,'out',58,'trasporti','Benzina','Marco');
-      if(d%6===0)add(m,d,'out',34+(d*7+i)%31,'ristoranti',d%12?'Pizzeria':'Cena fuori');
-      if(d%5===1)add(m,d,'out',6,'ristoranti','Bar Centrale','Marco');
-      if(d===14)add(m,d,'out',118+i*21,'shopping','Zalando','Anna');
-      if(d===8)add(m,d,'out',18,'svago','Netflix');
-      if(d===19)add(m,d,'out',90,'figli','Mensa scuola');
-      if(d===11&&i%2)add(m,d,'out',260,'viaggi','Trenitalia weekend');
-    }}
-  s.assets=[['Conto corrente','liquid',9800],['ETF azionario globale','invest',18500],['Titoli di Stato','invest',12000],['Casa','home',240000],['Fondo pensione','pension',14000]].map(([name,kind,v])=>({id:uid(),name,kind,value:v*100}));
-  s.debts=[{id:uid(),name:'Mutuo',value:11800000,rate:2.9,pay:95000},{id:uid(),name:'Carta revolving',value:180000,rate:16.5,pay:12000}];
-  s.goals=[{id:uid(),name:'Vacanza estiva',target:300000,saved:90000,date:addM(cur,7)+'-01'}];
-  S=s;S.budgets=suggestBudgets();save();
+/** Genera sei mesi di movimenti inventati a partire dalle cifre scelte. */
+function simulate(p){
+  const s=empty(),cur=today().slice(0,7),d0=+today().slice(8),k=STYLES[p.style].k;
+  s.demo=true;s.sim=p;s.settings={name:S.settings.name,income:p.income,months:6};
+  const util=Math.round(p.income*.045),flex=Math.max(p.income*.2,p.income*.8-p.casa-util)*k,shares=Object.entries(CATS).filter(([,d])=>!d.fixed),tot=sum(shares,([,d])=>d.pct);
+  const plan={cibo:[['Esselunga','Conad','Lidl'],[2,8,14,20,26]],trasporti:[['Benzina','Telepass'],[4,13,22]],salute:[['Farmacia'],[17]],ristoranti:[['Bar Centrale','Pizzeria','Cena fuori'],[3,6,10,13,17,21,24,28]],shopping:[['Zalando','Amazon'],[9,23]],svago:[['Netflix','Cinema'],[8,19]],viaggi:[['Trenitalia'],[11]],figli:[['Scuola'],[5]],altro:[['Regalo','Varie'],[12,25]]};
+  for(let i=5;i>=0;i--){
+    const m=addM(cur,-i),add=(d,type,a,cat,desc)=>{a=Math.round(a);if(a>0&&(m!==cur||d<=d0))s.tx.push({id:uid(),date:`${m}-${pad(d)}`,type,amount:a,cat,desc,who:''})};
+    add(1,'in',p.income,'altro','Entrate del mese');add(1,'out',p.casa,'casa','Affitto o mutuo');add(6,'out',util*(1+i*.04),'utenze','Bollette');
+    for(const[c,d]of shares){const[names,days]=plan[c];days.forEach((day,n)=>add(day,'out',Math.round(flex*d.pct/tot/days.length*(.75+((n*7+i*5+c.length*3)%11)/20)/10)*10,c,names[n%names.length]))}
+  }
+  s.tx.sort((a,b)=>a.date.localeCompare(b.date));
+  for(const[name,kind,v]of[['Conto corrente','liquid',p.liquid],['Fondi azionari','invest',Math.round(p.invest*.6)],['Obbligazioni','invest',p.invest-Math.round(p.invest*.6)],['Casa','home',p.home]])if(v)s.assets.push({id:uid(),name,kind,value:v});
+  if(p.debt)s.debts.push({id:uid(),name:'Debiti',value:p.debt,rate:p.rate,pay:0});
+  S=s;S.budgets=suggestBudgets();month=cur;verdict=null;edit={};
 }
 const readFile=async f=>{const b=await f.arrayBuffer();try{return new TextDecoder('utf-8',{fatal:true}).decode(b)}catch(e){return new TextDecoder('windows-1252').decode(b)}};
 document.addEventListener('click',e=>{
   const b=e.target.closest('[data-act]');if(!b)return;const{act,id,k}=b.dataset;
-  if(act==='tab'){$('#toast').hidden=true;tab=b.dataset.t;edit={};draft=null;limit=60;render();scrollTo(0,0)}
+  if(act==='tab'){simOpen=false;$('#toast').hidden=true;tab=b.dataset.t;edit={};draft=null;limit=60;render();scrollTo(0,0)}
   else if(act==='month'){month=addM(month,+b.dataset.d);limit=60;render()}
   else if(act==='more'){limit+=60;render()}
-  else if(act==='demo'){demo();render()}
-  else if(act==='undemo'){S=empty();verdict=null;edit={};month=today().slice(0,7);tab='home';save();render('[name=income]')}
+  else if(act==='simopen'){simOpen=true;render('form[data-form=sim] input')}
+  else if(act==='simclose'){simOpen=false;render()}
+  else if(act==='undemo'){if(!confirm('Cancello la simulazione e riparto da zero?'))return;S=empty();simOpen=false;verdict=null;edit={};month=today().slice(0,7);tab='home';save();render('[name=income]')}
   else if(act==='edit'){edit={kind:k,id};render(`form[data-form=${k}] input`)}
   else if(act==='cancel'){edit={};render()}
   else if(act==='del'){const x=S[k].find(x=>x.id===id);if(x&&confirm(`Elimino «${x.desc||x.name||'questo movimento'}»?`)){S[k]=S[k].filter(y=>y!==x);edit={};save();render()}}
@@ -538,6 +541,12 @@ document.addEventListener('submit',e=>{
     const x=money('income',1);if(isNaN(x))return;S.settings.income=x;if(v.months)S.settings.months=Math.min(24,Math.max(1,parseInt(v.months)||6));
     if(!budgetTotal())S.budgets=suggestBudgets();msg=k==='start'?'Budget creato: puoi modificarlo nella sezione Budget.':'Salvato.';
   }else if(k==='ask'){const x=money('amount',1);if(isNaN(x))return;verdict={amount:x,cat:v.cat,desc:v.desc.trim()};return render()}
+  else if(k==='sim'){
+    const q={style:v.style};for(const n of['income','casa','liquid','invest','home','debt']){q[n]=money(n,n==='income'?1:0);if(isNaN(q[n]))return}
+    q.rate=v.rate.trim()?Number(v.rate.replace('%','').replace(',','.')):0;if(!(q.rate>=0&&q.rate<=100)){f.elements.rate.setCustomValidity('Scrivi una percentuale, es. 3,5');return f.elements.rate.reportValidity()}
+    if(!S.demo&&(S.tx.length||S.assets.length||S.debts.length||S.goals.length||budgetTotal())&&!confirm('La simulazione sostituisce i dati già inseriti. Continuo?'))return;
+    simulate(q);simOpen=false;tab='home';const ok=save();render();scrollTo(0,0);if(ok)toast('Simulazione pronta.');return;
+  }
   else if(k==='name'){S.settings.name=v.name.trim();msg='Salvato.'}
   else if(k==='tx'){
     const x=money('amount',1);if(isNaN(x))return;
