@@ -23,6 +23,13 @@ body{font-family:'Inter',sans-serif;background:var(--bg);color:var(--text);min-h
 .load-bar-i{height:100%;background:var(--kama);border-radius:99px;animation:lb 1.5s infinite;}
 @keyframes lb{0%{width:0;margin-left:0}50%{width:50%;margin-left:25%}100%{width:0;margin-left:100%}}
 
+#login{display:none;position:fixed;inset:0;background:var(--bg);align-items:center;justify-content:center;padding:1.5rem;z-index:10000;}
+#login-f{display:flex;flex-direction:column;gap:12px;width:100%;max-width:320px;}
+#login-f label{font-size:13px;}
+#login-f input{padding:12px 14px;border-radius:10px;background:var(--surface);border:1px solid var(--muted);color:var(--text);font:16px 'Inter',sans-serif;}
+#login-f button:disabled{opacity:.5;}
+#login-err{color:#ff7a86;font-size:13px;min-height:1.3em;}
+
 #hero{display:none;min-height:100vh;flex-direction:column;align-items:center;justify-content:center;padding:2rem;position:relative;overflow:hidden;}
 .hero-bg{position:absolute;inset:0;background:radial-gradient(ellipse 70% 50% at 50% 40%,rgba(0,230,77,.06) 0%,transparent 70%);}
 .grid-bg{position:absolute;inset:0;background-image:linear-gradient(rgba(0,230,77,.03) 1px,transparent 1px),linear-gradient(90deg,rgba(0,230,77,.03) 1px,transparent 1px);background-size:60px 60px;}
@@ -217,6 +224,16 @@ body{font-family:'Inter',sans-serif;background:var(--bg);color:var(--text);min-h
   <div class="load-bar"><div class="load-bar-i"></div></div>
 </div>
 
+<div id="login">
+  <form id="login-f">
+    <div class="load-logo">KAMA</div>
+    <label for="login-p">Password</label>
+    <input id="login-p" name="password" type="password" autocomplete="current-password" required>
+    <div id="login-err" role="alert"></div>
+    <button class="btn btn-p">Entra</button>
+  </form>
+</div>
+
 <section id="hero">
   <div class="hero-bg"></div><div class="grid-bg"></div>
   <div class="hero-logo">KAMA<span>.</span></div>
@@ -365,6 +382,30 @@ body{font-family:'Inter',sans-serif;background:var(--bg);color:var(--text);min-h
 
 <script>
 const API='/api/sheets';
+
+// Se la sessione manca o è scaduta chiede la password, poi ripete la richiesta
+async function apiFetch(opts){
+  const r=await fetch(API,opts);
+  if(r.status!==401)return r;
+  await askLogin();
+  return apiFetch(opts);
+}
+let loginWait=null;
+function askLogin(){
+  return loginWait??=new Promise(done=>{
+    const box=document.getElementById('login'),f=document.getElementById('login-f'),err=document.getElementById('login-err'),btn=f.querySelector('button');
+    box.style.display='flex';f.elements.password.focus();
+    f.onsubmit=async e=>{
+      e.preventDefault();err.textContent='';btn.disabled=true;
+      try{
+        const r=await fetch(API,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'login',password:f.elements.password.value})});
+        if(r.ok){f.reset();box.style.display='none';loginWait=null;done();}
+        else err.textContent=r.status===401?'Password errata. Riprova.':'Accesso non disponibile. Riprova tra poco.';
+      }catch(x){err.textContent='Connessione assente. Riprova.';}
+      btn.disabled=false;
+    };
+  });
+}
 const LS_KEY='kama_v3';
 const SHEET_ID='1nTcJvgwQtz1szB053SPilqAmiS4uEhYXLJ2gHbf21Dc';
 const MODULI=['MANAGER','ANALYSIS','VIDEO','SCOUTING','MEDICAL'];
@@ -426,7 +467,7 @@ function save(){
   const noteRows=[];
   Object.entries(clubNotes).forEach(([q,n])=>{if(n)noteRows.push({club:'__NOTE__'+q,modulo:'',fornitore:'',costo:'',scadenza:'',stato:'',note_priorita:n});});
   Object.entries(clubPriority).forEach(([q,v])=>{if(v)noteRows.push({club:'__PRIO__'+q,modulo:'',fornitore:'',costo:'',scadenza:'',stato:'',note_priorita:'true'});});
-  fetch(API,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'saveNotes',rows:noteRows})})
+  apiFetch({method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'saveNotes',rows:noteRows})})
     .then(r=>r.json()).then(d=>{if(d&&d.ok)setStatus('synced');}).catch(()=>{});
 }
 
@@ -438,14 +479,14 @@ function saveAll(){
   RAW.forEach(r=>rows.push({club:r.q,modulo:r.m,fornitore:r.s||'',costo:r.c||'',scadenza:r.d||'',stato:r.st||'NESSUN CONTRATTO',note_priorita:''}));
   Object.entries(clubNotes).forEach(([q,n])=>{if(n)rows.push({club:'__NOTE__'+q,modulo:'',fornitore:'',costo:'',scadenza:'',stato:'',note_priorita:n});});
   Object.entries(clubPriority).forEach(([q,v])=>{if(v)rows.push({club:'__PRIO__'+q,modulo:'',fornitore:'',costo:'',scadenza:'',stato:'',note_priorita:'true'});});
-  fetch(API,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'saveAll',rows})})
+  apiFetch({method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'saveAll',rows})})
     .then(r=>r.json()).then(d=>{if(d&&d.ok)setStatus('synced');}).catch(()=>{});
 }
 
 // Save note and preferito for a club to Google Sheets tab Club
 function saveClub(q){
   const payload={action:'saveClub',club:q,note:clubNotes[q]||'',preferito:!!clubPriority[q]};
-  fetch(API,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)})
+  apiFetch({method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)})
     .then(r=>r.json()).then(d=>{if(d&&d.ok)setStatus('synced');}).catch(()=>{});
   setStatus('saved');
 }
@@ -453,7 +494,7 @@ function saveClub(q){
 // Load
 function loadData(){
   setStatus('loading');
-  return fetch(API)
+  return apiFetch()
     .then(r=>r.json())
     .then(data=>{
       RAW=[];
