@@ -54,7 +54,7 @@ form{display:grid;gap:12px}
 .fields{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(min(128px,100%),1fr));align-items:end}
 label{display:grid;gap:4px;font-size:.88rem;color:var(--ink2);min-width:0}
 input,select{width:100%;min-width:0;min-height:46px;padding:9px 12px;border:1px solid var(--axis);border-radius:8px;background:var(--surface);color:var(--ink);font-size:1rem}
-.btn{min-height:46px;padding:9px 18px;border-radius:8px;border:1px solid var(--axis);background:var(--surface);font-weight:600}
+.btn{min-height:46px;padding:9px 18px;border-radius:8px;border:1px solid var(--axis);background:var(--surface);font-weight:600;color:var(--ink)}
 .btn:hover{background:var(--sunk)}
 .btn.p{background:var(--brand);color:var(--on-brand);border-color:var(--brand)}
 .btn.p:hover{filter:brightness(1.12)}
@@ -93,6 +93,7 @@ svg{display:block;width:100%;height:auto;overflow:visible}svg text{fill:var(--in
 #toast{position:fixed;left:50%;bottom:96px;transform:translateX(-50%);background:var(--ink);color:var(--surface);padding:12px 18px;border-radius:10px;z-index:9;width:max-content;max-width:calc(100vw - 32px)}
 [hidden]{display:none!important}
 @media(min-width:800px){
+  .sim{grid-template-columns:repeat(4,1fr)}
   body{padding-bottom:40px}
   nav{position:static;background:none;border:0;max-width:1080px;margin:0 auto 16px;padding:0 16px;gap:4px;border-bottom:1px solid var(--line)}
   nav button{flex:none;font-size:1rem;padding:10px 14px;border-top:0;border-bottom:3px solid transparent}
@@ -339,7 +340,7 @@ const tag=(l,h)=>`<span class="tag ${l}">${esc(h)}</span>`;
 const adviceList=a=>`<ul class="list advice">${a.map(x=>`<li class="${x.l}"><h3 class="tag">${esc(x.h)}</h3><p class="muted">${esc(x.t)}</p>${x.go!==tab?`<button class="lnk" data-act="tab" data-t="${x.go}">Vai a ${TABS.find(t=>t[0]===x.go)[1]}</button>`:''}</li>`).join('')}</ul>`;
 function simForm(){
   const q=S.sim||SIM,f=(n,l)=>`<label>${l}<input name="${n}" inputmode="decimal" ${n==='income'?'required ':''}value="${n==='rate'?String(q[n]).replace('.',','):inp(q[n])}"></label>`;
-  return`<section class="card"><h2>Simula le cifre</h2><p class="muted">Cambia i valori come vuoi: genero sei mesi di movimenti inventati, con budget e consigli.</p><form data-form="sim" style="margin-top:12px"><div class="fields">${f('income','Entrate al mese (€)')}${f('casa','Affitto o mutuo al mese (€)')}<label>Tenore di spesa<select name="style">${opts(STYLES,q.style)}</select></label>${f('liquid','Soldi sul conto (€)')}${f('invest','Investimenti (€)')}${f('home','Valore immobili (€)')}${f('debt','Debiti residui (€)')}${f('rate','Tasso dei debiti (%)')}</div><div class="row-btns"><button class="btn p">Avvia simulazione</button><button type="button" class="btn" data-act="simclose">Annulla</button></div></form></section>`;
+  return`<section class="card"><h2>Simula le cifre</h2><p class="muted">Cambia i valori come vuoi: genero sei mesi di movimenti inventati, con budget e consigli.</p><form data-form="sim" style="margin-top:12px"><div class="fields sim">${f('income','Entrate al mese (€)')}${f('casa','Affitto o mutuo al mese (€)')}<label>Tenore di spesa<select name="style">${opts(STYLES,q.style)}</select></label>${f('liquid','Soldi sul conto (€)')}${f('invest','Investimenti (€)')}${f('home','Valore immobili (€)')}${f('debt','Debiti residui (€)')}${f('rate','Tasso dei debiti (%)')}</div><div class="row-btns"><button class="btn p">Avvia simulazione</button><button type="button" class="btn" data-act="simclose">Annulla</button></div></form></section>`;
 }
 function txForm(){
   const t=edit.kind==='tx'?S.tx.find(x=>x.id===edit.id):draft;
